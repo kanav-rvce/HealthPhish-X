@@ -1,0 +1,67 @@
+{
+  "dataset_size": 6510,
+  "phishing_share": 0.5219662058371736,
+  "n_features": 46,
+  "final_model": "Random Forest",
+  "final_test_metrics": {
+    "accuracy": 0.9976958525345622,
+    "precision": 0.9970631424375918,
+    "recall": 0.9985294117647059,
+    "f1": 0.9977957384276267,
+    "roc_auc": 0.9998084925288443,
+    "fpr": 0.003215434083601286,
+    "tn": 620,
+    "fp": 2,
+    "fn": 1,
+    "tp": 679
+  },
+  "brier": {
+    "raw": 0.0044009408602150545,
+    "calibrated": 0.0022038895626121002
+  },
+  "loto_mean": {
+    "recall_unseen": {
+      "Decision Tree": 0.7445,
+      "KNN": 0.7038,
+      "Logistic Regression": 0.7767,
+      "Random Forest": 0.8396
+    },
+    "fpr": {
+      "Decision Tree": 0.0098,
+      "KNN": 0.0016,
+      "Logistic Regression": 0.0042,
+      "Random Forest": 0.004
+    },
+    "f1": {
+      "Decision Tree": 0.8326,
+      "KNN": 0.8033,
+      "Logistic Regression": 0.8428,
+      "Random Forest": 0.9034
+    }
+  },
+  "top_correlated_features": {
+    "is_official_domain": -0.581,
+    "suspicious_tld": 0.55,
+    "urgency_kw": 0.516,
+    "brand_token_in_host_unofficial": 0.476,
+    "brand_min_edit": 0.446,
+    "sensitive_kw": 0.411,
+    "has_https": -0.411,
+    "num_hyphens_host": 0.383,
+    "official_domain_in_subdomain_or_path": 0.34,
+    "brand_token_in_path_unofficial": 0.326
+  },
+  "top_permutation_features": {
+    "suspicious_tld": 0.0596,
+    "is_official_domain": 0.0362,
+    "num_hyphens_host": 0.0304,
+    "brand_token_in_host_unofficial": 0.0249,
+    "brand_token_in_path_unofficial": 0.0247,
+    "urgency_kw": 0.0221,
+    "official_domain_in_subdomain_or_path": 0.0119,
+    "brand_sim": 0.0032,
+    "tld_length": 0.0023,
+    "sensitive_kw": 0.002
+  },
+  "runtime_sec": 36.5
+}
