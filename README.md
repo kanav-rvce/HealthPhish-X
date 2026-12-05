@@ -1,8 +1,5 @@
 # HealthPhish X — ML-Based Phishing Risk Detection for Indian Healthcare Services
 
-RV College of Engineering · AIML Experiential Learning 2026-27
-Team: Kanav Bansal (1RV24CS119), Nihal Mouni (1RV24CS115) · Mentor: Prof. Sahana D Shejwadkar
-
 HealthPhish X classifies healthcare-related URLs as legitimate or phishing, returns a **calibrated risk score** with
 **explainable indicators**, supports **what-if analysis**, and ships with a **Streamlit GUI**. It combines general URL/domain
 features with **healthcare-specific** features (healthcare keywords, domain category, similarity to known Indian healthcare
