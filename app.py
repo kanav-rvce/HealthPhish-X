@@ -127,6 +127,29 @@ header    { visibility: hidden; }
     font-style: italic;
 }
 
+/* ── Warning / info flags and keyword chips ── */
+.flag-warn, .flag-info {
+    display: block;
+    border-left: 3px solid;
+    border-radius: 0 8px 8px 0;
+    padding: .4rem .75rem;
+    margin-bottom: .35rem;
+    font-size: .82rem;
+    line-height: 1.4;
+}
+.flag-warn { background: #1c1208; border-color: #fbbf24; color: #fde68a; }
+.flag-info { background: #0f1e2e; border-color: #38bdf8; color: #bae6fd; }
+.kw-chip, .kw-chip-red, .kw-chip-amber {
+    display: inline-block;
+    border-radius: 99px;
+    padding: .15rem .6rem;
+    margin: 0 .3rem .3rem 0;
+    font-size: .76rem;
+}
+.kw-chip       { background: #1e3a5f; color: #bae6fd; }
+.kw-chip-red   { background: #7f1d1d; color: #fca5a5; }
+.kw-chip-amber { background: #78350f; color: #fde68a; }
+
 /* ── Section heading ── */
 .sec-head {
     font-size: .72rem;
@@ -512,7 +535,7 @@ def _nav_btn(key: str, label: str, cols):
 # Center: advanced security
 # Right: message analyzer
 # Layout: [btn, info, btn, info, btn, info, btn, info] | divider | [btn, info] | divider | [btn, info]
-_left  = st.columns([3,.6, 3,.6, 3,.6, 3,.6,  .5,  3,.6,  .5,  3,.6], gap="small")
+_left  = st.columns([3,.6, 2.6,.6, 2.8,.6, 3.2,.6,  .3,  4.2,.6,  .3,  4.2,.6], gap="small")
 # indices:           0  1  2  3  4  5  6  7    8    9 10   11   12 13
 
 _nav_btn("analyze", "🔍 Analyze URL",      (_left[0],  _left[1]))
@@ -790,7 +813,7 @@ if _active == "results":
                 except Exception:
                     return ""
 
-            st.dataframe(piv.style.applymap(_heat), width="stretch")
+            st.dataframe(piv.style.map(_heat), width="stretch")
 
         # Ablation
         ab_path = ROOT / "reports" / "ablation_feature_groups.csv"

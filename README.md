@@ -1,158 +1,286 @@
-# HealthPhish X — ML-Based Phishing Risk Detection for Indian Healthcare Services
+# HealthPhish X
 
-HealthPhish X classifies healthcare-related URLs as legitimate or phishing, returns a **calibrated risk score** with
-**explainable indicators**, supports **what-if analysis**, and ships with a **Streamlit GUI**. It combines general URL/domain
-features with **healthcare-specific** features (healthcare keywords, domain category, similarity to known Indian healthcare
-organisations) — the gap identified in the synopsis.
+**Explainable, offline phishing detection for Indian healthcare links, emails and messages.**
 
-> **Read the "Limitations" section before quoting any number.** The data is curated + synthetic, so random-split scores
-> are near-saturated. The leave-one-technique-out (LOTO) results are the more honest indicator.
+![Python](https://img.shields.io/badge/Python-3.11--3.14-3776AB?logo=python&logoColor=white)
+![scikit-learn](https://img.shields.io/badge/scikit--learn-1.8-F7931E?logo=scikitlearn&logoColor=white)
+![pandas](https://img.shields.io/badge/pandas-150458?logo=pandas&logoColor=white)
+![Streamlit](https://img.shields.io/badge/Streamlit-FF4B4B?logo=streamlit&logoColor=white)
+![pytest](https://img.shields.io/badge/pytest-0A9EDC?logo=pytest&logoColor=white)
 
-## 1. Mapping to the synopsis objectives
+Healthcare phishing imitates hospitals, pharmacies, insurers and government health schemes to steal payment details and identity numbers. HealthPhish X is a machine learning prototype built around one rule:
 
-| Synopsis objective | Where it lives |
-|---|---|
-| Healthcare phishing website detection | `healthphish/train.py`, `models/healthphish_model.joblib` |
-| Data collection & preparation (dedupe, invalid, incomplete) | `healthphish/dataset.py` (`clean`, `load_public_csv`, generators) |
-| Feature extraction (URL length, subdomains, special chars, HTTPS, keywords) | `healthphish/features.py` (46 features, 3 groups) |
-| Exploratory data analysis | `reports/figures/01–04_*.png` |
-| Train & compare LR / Decision Tree / KNN / Random Forest | `healthphish/train.py` → `reports/model_comparison.csv` |
-| Evaluation (accuracy, precision, recall, F1, confusion matrix) | `reports/figures/05–07_*.png`, `metrics.json` |
-| Interpretable risk assessment | `healthphish/explain.py` |
-| What-if module | `healthphish/whatif.py` + GUI tab |
-| GUI | `app.py` (Streamlit) |
+> A risk score is only useful if the user can see why it was given.
 
-## 2. Quick start
+Every URL is scored from its text alone, so a suspicious link is never opened or fetched.
 
-```bash
-pip install -r requirements.txt
-python -m healthphish.dataset            # builds data/healthphish_dataset.csv (curated + synthetic)
-python -m healthphish.train              # EDA, tuning, evaluation, ablation, saves the model (~2 min)
-python -m pytest -q                      # 20 tests
-streamlit run app.py                     # demo GUI
-```
+**Contents:** [Problem](#the-problem) · [Highlights](#highlights) · [Architecture](#architecture) · [Model design](#model-design) · [Results](#results) · [Features](#features) · [Setup](#getting-started) · [Testing](#running-tests) · [Limitations](#scope-and-limitations)
 
-**Adding a real public dataset** (recommended before reporting results — PhishTank / OpenPhish / Kaggle phishing-URL CSVs):
+![A link disguised as a hospital domain, scored as high risk with reasons listed](docs/screenshots/analyze.png)
 
-```bash
-python -m healthphish.train --public-csv path/to/public.csv --url-col url --label-col status
-```
-Labels such as `phishing/bad/malicious/1` → phishing and `legitimate/good/benign/0` → legitimate are mapped automatically;
-**check your dataset's polarity** (some use 1 = legitimate). Public rows are tagged `technique="public"` and take part in LOTO.
+## The problem
 
-## 3. Project structure
+A general phishing filter does not know which healthcare organisations are genuine or how they are imitated.
 
-```
-healthphish-x/
-├── app.py                     Streamlit GUI (Analyze · What-if · Batch · Results · About)
-├── healthphish/
-│   ├── brands.py              39 Indian healthcare organisations + official domains (extend freely)
-│   ├── keywords.py            healthcare / urgency / sensitive keywords, abused TLDs, shorteners
-│   ├── features.py            offline URL parsing + 46 features
-│   ├── dataset.py             curated legit URLs, 8 phishing generators, public-CSV loader, cleaning
-│   ├── train.py               EDA → tuning → evaluation → LOTO → ablation → calibrated final model
-│   ├── explain.py             occlusion attribution, rule-based indicators, risk bands
-│   └── whatif.py              URL-level scenarios + feature-level overrides
-├── tests/                     20 pytest tests
-├── data/                      dataset + cached features
-├── models/                    healthphish_model.joblib
-└── reports/                   metrics.json, CSV tables, figures/, v1_baseline/
-```
-
-## 4. Methodology
-
-**Data.** 6,510 URLs after cleaning (52.2% phishing): legitimate = official-brand URLs (with realistic subdomains, paths,
-query strings), plausible *unknown* healthcare sites, and generic legitimate sites (so "not on the allowlist" ≠ phishing);
-phishing = eight attack-pattern generators — typosquat, combosquat, subdomain abuse, path abuse, TLD swap, IP host,
-scam-service domains, `@` obfuscation. Every row stores its `technique`. Cleaning removes empty/invalid/whitespace URLs,
-duplicates (case/trailing-slash insensitive) and label conflicts.
-
-**Features (46, fully offline — the URL is never fetched).**
-* *General (25):* lengths, dots/hyphens/digits, special chars, subdomain count, host entropy, path depth, HTTPS, IP host, `@`, port, punycode, shortener, abused/trusted TLD…
-* *Healthcare keywords (11):* healthcare keywords in host/path/domain name, urgency and credential keywords, six domain-category flags (hospital, pharmacy, diagnostics, insurance, telemedicine, government).
-* *Brand similarity (10):* fuzzy similarity & edit distance to known healthcare brands (homoglyph-aware), official-domain match, brand name in an unofficial host/subdomain/path, official domain embedded in subdomain/path, same/near-same brand label under an unofficial domain.
-
-**Models.** Logistic Regression, Decision Tree, KNN, Random Forest; stratified 80/20 split; 5-fold CV grid search on F1
-(training set only). The final model is chosen by **CV F1** (not test F1) and wrapped in sigmoid calibration so the
-score behaves like a probability (Brier 0.0041 → 0.0019).
-
-**Generalisation tests (beyond the synopsis).**
-* **LOTO:** train without one phishing technique, test on that unseen technique plus held-out legitimate URLs.
-* **Feature-group ablation:** General vs +Healthcare keywords vs +Brand similarity vs all, on both random-split and LOTO.
-
-**Explainability.** Model-agnostic occlusion: replace a feature (or a whole feature group) with the median legitimate value
-and measure the drop in risk. A rule-based "indicators detected" list gives plain-language reasons independent of the model.
-Risk bands: Low < 35% ≤ Medium < 65% ≤ High.
-
-**What-if.** 11 URL-level edits (HTTPS, drop subdomains, change TLD, correct to nearest official domain, …) and 8 feature-level
-sliders. This is *sensitivity analysis* of the model, not a safety guarantee.
-
-## 5. Results
-
-**Random 80/20 split (1,302 test URLs)**
-
-| Model | CV F1 | Accuracy | Precision | Recall | F1 | ROC-AUC | FP | FN |
-|---|---|---|---|---|---|---|---|---|
-| Logistic Regression | 0.9921 | 0.9931 | 0.9941 | 0.9926 | 0.9934 | 0.9993 | 4 | 5 |
-| Decision Tree | 0.9895 | 0.9931 | 0.9927 | 0.9941 | 0.9934 | 0.9930 | 5 | 4 |
-| KNN | 0.9903 | 0.9900 | 1.0000 | 0.9809 | 0.9903 | 0.9970 | 0 | 13 |
-| **Random Forest** | **0.9954** | **0.9985** | 0.9985 | 0.9985 | **0.9985** | 0.9998 | 1 | 1 |
-
-Final calibrated Random Forest: F1 0.9985, FPR 0.16%.
-
-**Generalisation to an unseen attack technique (LOTO, mean over 8 techniques)**
-
-| Model | Recall on unseen technique | FPR | F1 |
-|---|---|---|---|
-| Decision Tree | 0.659 | 0.011 | 0.736 |
-| KNN | 0.704 | 0.002 | 0.804 |
-| Logistic Regression | 0.795 | 0.004 | 0.861 |
-| **Random Forest** | **0.821** | 0.004 | **0.892** |
-
-Hardest unseen technique: **typosquatting** (recall 0.28–0.56). Easiest: subdomain abuse and TLD swap (≈0.9–1.0).
-Decision Tree fails completely on unseen scam-service domains (0.00).
-
-**Ablation — do healthcare-specific features help?** (Random Forest)
-
-| Feature set | Random-split F1 | LOTO mean recall |
+| Threat | Example | HealthPhish X's response |
 |---|---|---|
-| General only | 0.9568 | 0.802 |
-| + Healthcare keywords | 0.9770 | **0.886** |
-| + Brand similarity | 0.9985 | 0.659 |
-| All | **0.9985** | 0.821 |
+| Look-alike domain | `apoll0hospitals.com` | Fuzzy and homoglyph-aware matching against 39 healthcare organisations |
+| Real domain used as bait | `fortishealthcare.com.verify-login.top` | Detects official domains placed in a subdomain or path |
+| Hidden destination | `hdfcergo.com@secure-update-center.xyz` | Treats everything before `@` as untrusted |
+| Fake government scheme | Free health card, KYC update links | Healthcare, urgency and credential keyword features |
+| Scam SMS or WhatsApp text | "Your policy is expiring, renew now" | Phrase, sender ID and brand impersonation checks |
+| A score nobody can explain | "99% risk", with no reason | Plain-language flags, feature attribution and what-if analysis |
 
-**Takeaways (what the evidence does and doesn't say)**
-1. Healthcare-specific features clearly help *in-distribution* (F1 0.957 → 0.9985), supporting the synopsis claim.
-2. Healthcare **keywords** also help on unseen attacks; **brand-similarity** features give the biggest in-distribution gain
-   but are technique-sensitive (they can over-fit to the attack patterns seen in training).
-3. Top permutation-importance features: `is_official_domain`, `suspicious_tld`, `urgency_kw`, `num_hyphens_host`,
-   brand-in-host/path indicators. The model leans heavily on the official-domain allowlist, so allowlist coverage matters.
-4. Random Forest is best on every aggregate view, but typosquats of unseen style remain its weak spot.
+## Highlights
 
-## 6. Limitations (state these in your report)
+- **Domain-aware features.** 46 offline features, including 21 for healthcare keywords and brand similarity.
+- **Compared, then calibrated.** Logistic Regression, Decision Tree, KNN and Random Forest are tuned by cross-validation. The final Random Forest is sigmoid-calibrated.
+- **Tested against unseen attacks.** Each phishing technique is held out of training in turn, which is harder than a random split.
+- **Explainable.** Occlusion attribution shows what moved the score, and a separate rule layer states the reasons in plain language.
+- **Two independent views.** 11 rule-based security checks can be compared with the model's prediction.
+- **Offline.** No network calls: links and message text are analysed locally.
 
-* **Synthetic/curated data.** Phishing URLs come from our own generators, so in-distribution scores are optimistic and the
-  features partly mirror the generators. Add real feeds (`--public-csv`) and ideally real Indian healthcare phishing reports
-  (e.g. CERT-In advisories, user-reported URLs) before claiming real-world performance.
-* **Offline lexical features only.** No WHOIS/domain age, DNS, TLS-certificate, page-content or reputation features.
-* **Allowlist dependence.** `is_official_domain` is the strongest feature; a legitimate organisation absent from
-  `brands.py` (or using an unlisted second domain) can be mis-scored. Verify `brands.py` domains before publication.
-* **Single-feature occlusion** under-reports correlated features; use the grouped view and indicator list alongside it.
-* **Feature-level what-if** treats features independently and can produce unrealistic combinations.
-* LOTO with only 8 techniques is high-variance; treat differences of a few points as noise.
-* No claim is made about emails/SMS messages (the synopsis literature focuses on emails; this system scores URLs).
+## By the numbers
 
-## 7. Development log (kept for transparency)
+| Area | Details |
+|---|---|
+| Dataset | 6,510 URLs after cleaning, 52.2% phishing, 8 phishing techniques |
+| Features | 25 URL and domain · 11 healthcare keyword · 10 brand similarity |
+| Models | 4 compared with 5-fold cross-validated grid search |
+| Held-out test | 99.8% F1 on 1,302 URLs (synthetic data, see [Results](#results)) |
+| Unseen techniques | 84.0% mean recall |
+| Tests | 793 pytest cases |
+| Inputs | Single URL, URL batch, email (text or `.eml`), SMS, WhatsApp |
 
-1. **v1** — 44 features, first dataset. Random-split F1 ≈ 0.999 but LOTO mean recall only 0.51–0.80; tree models learned
-   "exact brand label ⇒ legitimate" and failed on TLD-swap/subdomain-abuse. (`reports/v1_baseline/`)
-2. **v2 features** — added `brand_label_match_unofficial` and `brand_near_match_unofficial`. Effect was *mixed*
-   (DT +0.12 LOTO recall, RF ≈ flat, LR/KNN lower); no further tuning against LOTO was done, to avoid over-fitting the evaluation.
-3. **v2 data fix** — the explanation module exposed a spurious shortcut: legitimate URLs carried subdomains (`patient.`, `portal.`)
-   far more often than phishing, so *"0 subdomains" was a top risk factor* and adding a `secure-login.` subdomain
-   *lowered* risk. Phishing generators now share the legitimate subdomain distribution. All reported numbers are from this version.
-4. Test suite caught a pandas-3 `groupby.apply` bug in the public-CSV loader (fixed).
+## Architecture
 
-## 8. Future work
-Real-world feeds and Indian-language/transliterated lures; WHOIS/TLS/content features; allowlist growth via ABDM/NHA registries;
-SMS/email message scoring (NLP, per the literature review); browser-extension front end; periodic retraining pipeline.
+```mermaid
+flowchart LR
+    UI["Streamlit app"] --> PARSE["Parsers<br/>URL · email · message"]
+    PARSE --> FEAT["46 URL features"]
+    FEAT --> MODEL["Calibrated<br/>Random Forest"]
+    PARSE --> TEXT["Keyword, phrase<br/>and sender checks"]
+    PARSE --> RULES["11 security checks"]
+    MODEL --> OUT["Risk score<br/>and explanations"]
+    TEXT --> OUT
+    RULES --> REPORT["Structural report"]
+```
+
+### How a message is scored
+
+1. Links are extracted from the message.
+2. Each link is turned into 46 features and scored by the model.
+3. The text is checked for urgency, payment, verification and credential language.
+4. The sender and any healthcare brand names are checked for impersonation.
+5. The signals are combined into one score using fixed weights:
+
+| Input | Link risk | Text signals | Sender |
+|---|---|---|---|
+| SMS / WhatsApp | 50% | 35% | 15% |
+| Email | 50% | 25% | 25% |
+
+Scores below 35% are **Low**, from 35% to below 65% **Medium**, and 65% or more **High**.
+
+## Model design
+
+### Training pipeline
+
+```mermaid
+flowchart LR
+    A["Collect and<br/>generate URLs"] --> B["Clean and<br/>deduplicate"]
+    B --> C["Extract<br/>features"]
+    C --> D["80/20<br/>stratified split"]
+    D --> E["Grid search<br/>4 models"]
+    E --> F["Select by<br/>CV F1"]
+    F --> G["Calibrate<br/>and save"]
+```
+
+- **Data.** Legitimate URLs cover official healthcare domains, plausible unknown clinics and general websites, so "not on the list" does not simply mean phishing.
+- **Phishing techniques.** Typosquatting, combosquatting, subdomain abuse, path abuse, TLD swap, IP host, scam service domains and `@` obfuscation.
+- **Selection.** The model is chosen on cross-validation F1, not on test performance.
+- **Calibration.** Sigmoid calibration lowers the Brier score from 0.0044 to 0.0022.
+
+### Explainability
+
+| Method | Answers |
+|---|---|
+| Occlusion attribution | Which features, and which feature groups, raised or lowered the risk? |
+| Rule-based indicators | What looks wrong, in plain language? |
+| What-if analysis | How would the score change if the URL or a feature were different? |
+
+## Results
+
+> The dataset is curated and **synthetic**. These figures show how the methods compare, not how the system would perform on real traffic.
+
+**Held-out test set** (calibrated Random Forest, 1,302 URLs)
+
+| Accuracy | Precision | Recall | F1 | ROC-AUC | False positives | False negatives |
+|---|---|---|---|---|---|---|
+| 99.77% | 99.71% | 99.85% | 99.78% | 0.9998 | 2 | 1 |
+
+**Unseen attack technique** (leave-one-technique-out, mean of 8 runs)
+
+| Model | Recall | False-positive rate | F1 |
+|---|---|---|---|
+| **Random Forest** | **84.0%** | 0.40% | **0.903** |
+| Logistic Regression | 77.7% | 0.42% | 0.843 |
+| Decision Tree | 74.5% | 0.98% | 0.833 |
+| KNN | 70.4% | 0.16% | 0.803 |
+
+**Do healthcare-specific features help?** (Random Forest)
+
+| Feature set | Test F1 | Unseen-technique recall |
+|---|---|---|
+| General only | 0.958 | 78.8% |
+| General + healthcare keywords | 0.983 | **89.6%** |
+| General + brand similarity | 0.997 | 68.0% |
+| All features | **0.998** | 84.0% |
+
+Healthcare features improve the test score. Keyword features also help on unseen attacks, while brand similarity features generalise less well. Unseen typosquats are the Random Forest's weakest case, at 52.9% recall.
+
+### Problems found and fixed through testing
+
+- **A shortcut in the data:** legitimate URLs had subdomains far more often than generated phishing URLs, so adding `secure-login.` *lowered* the risk. The generators now share one subdomain distribution, and a test guards it.
+- **A missed look-alike:** `fort1s` was not matched to `fortis`, because `1` was only read as `l`. Both readings are now checked.
+- **A misleading explanation:** official domains were described as being "0 edits" from a brand, which read like a typosquat warning.
+- **A crash on fresh installs:** newer pandas releases removed a method used by the results page.
+
+## Features
+
+| Tool | What it does |
+|---|---|
+| **Analyze URL** | Risk score with red flags, reassuring signals and attribution |
+| **What-if** | 11 URL edits and feature-level controls to test sensitivity |
+| **Batch Scan** | Up to 2,000 pasted or CSV-uploaded URLs, with CSV export |
+| **Email Analyzer** | Sender, wording and link analysis for pasted or `.eml` email |
+| **Message Analyzer** | SMS and WhatsApp analysis with a JSON report |
+| **Advanced Security** | Rule-based structural checks with a JSON report |
+| **Model Results** | Metrics, generalisation tables and figures |
+
+The 11 security checks cover homoglyphs, punycode, URL encoding, misleading and nested subdomains, IP hosts, ports, special characters, brand placement, file extensions and structural anomalies.
+
+## Tech stack
+
+| Layer | Technologies |
+|---|---|
+| Machine learning | scikit-learn (Random Forest, Logistic Regression, Decision Tree, KNN, calibration) |
+| Data | pandas, NumPy |
+| Matching | RapidFuzz, Levenshtein distance |
+| Interface | Streamlit |
+| Visualisation | Matplotlib, Seaborn |
+| Testing | pytest |
+
+## Screenshots
+
+**Message Analyzer:** an insurance renewal scam, with each warning explained.
+
+![Message analyzer](docs/screenshots/message.png)
+
+<details>
+<summary><b>Advanced security checks</b></summary>
+
+![Advanced security checks](docs/screenshots/security.png)
+</details>
+
+<details>
+<summary><b>Recall on each unseen attack technique</b></summary>
+
+![Leave-one-technique-out recall](reports/figures/08_loto_recall.png)
+</details>
+
+<details>
+<summary><b>Confusion matrices and ROC curves</b></summary>
+
+![Confusion matrices](reports/figures/05_confusion_matrices.png)
+![ROC curves](reports/figures/06_roc_curves.png)
+</details>
+
+## Getting started
+
+**Prerequisites:** Python 3.11 to 3.14. A trained model is included, so no training is needed.
+
+```bash
+git clone https://github.com/kanav-rvce/Health-Phish-X.git
+cd Health-Phish-X
+
+python3 -m venv .venv
+source .venv/bin/activate        # Windows: py -m venv .venv  then  .venv\Scripts\activate
+pip install -r requirements.txt
+
+streamlit run app.py             # http://localhost:8501
+```
+
+The app includes sample URLs and messages, so you can try it without writing your own.
+
+<details>
+<summary><b>Retraining and using your own data</b></summary>
+
+```bash
+python -m healthphish.dataset    # rebuild the dataset
+python -m healthphish.train      # retrain; overwrites the model and reports
+```
+
+To include a public dataset, for example from PhishTank, OpenPhish or Kaggle:
+
+```bash
+python -m healthphish.train --public-csv path/to/data.csv --url-col url --label-col status
+```
+
+Check the label polarity first: `1`, `phishing` and `malicious` are read as phishing.
+</details>
+
+<details>
+<summary><b>Troubleshooting</b></summary>
+
+| Problem | Fix |
+|---|---|
+| `No matching distribution found for scikit-learn==1.8.0` | Your Python is outside 3.11 to 3.14. Check with `python3 --version`. |
+| `streamlit: command not found` | Activate the virtual environment, or run `python -m streamlit run app.py`. |
+| Nothing opens with `python app.py` | Use `streamlit run app.py`. |
+</details>
+
+## Running tests
+
+| Suite | Tests | Covers |
+|---|---|---|
+| URL robustness | 248 | Unusual, malformed and edge-case URLs |
+| Brand and domain accuracy | 156 | Official domains, typosquats and obfuscation |
+| URL security | 143 | The rule-based checks |
+| Message analyzer | 143 | SMS and WhatsApp analysis |
+| Email analyzer | 74 | Parsing, sender analysis and scoring |
+| Data, features and explanations | 29 | Dataset rules, feature extraction and what-if |
+
+```bash
+python -m pytest -q              # about 2 minutes
+```
+
+## Project structure
+
+```
+app.py          Streamlit app
+pages/          Email Analyzer page
+healthphish/    Features, training, explanations and analyzers
+tests/          pytest suites
+data/           Dataset and cached features
+models/         Trained model
+reports/        Metrics, tables and figures
+docs/           Screenshots
+```
+
+## Documentation
+
+[Changelog](CHANGELOG.md) · [Metrics](reports/metrics.json) · [Model comparison](reports/model_comparison.csv) · [Figures](reports/figures/) · [Baseline results](reports/v1_baseline/)
+
+## Scope and limitations
+
+This is an academic prototype using synthetic data, not a certified security product.
+
+- **Phishing samples are generated** by the project itself, so features partly mirror how the data was made.
+- **Analysis is lexical only.** No domain age, DNS, TLS certificate, page content or reputation data is used.
+- **The official-domain list matters.** An organisation missing from it can be mis-scored.
+- **Email and message weights are hand-set,** not trained or benchmarked.
+- **A low score is not a guarantee** that a link is safe.
+
+## Future work
+
+Real phishing feeds and reported Indian healthcare scams, Indian-language and transliterated lures, domain age and TLS features, page content analysis, and a browser extension.
